@@ -1,0 +1,31 @@
+@use "./variables.scss" as *;
+
+// Generated archive/section tables: keep them readable instead of letting the
+// responsive table wrapper squash the first column.
+.markdown-preview-view table {
+  display: table;
+  width: 100%;
+}
+
+.markdown-preview-view table td:first-child {
+  white-space: nowrap;
+  color: var(--gray);
+  font-variant-numeric: tabular-nums;
+}
+
+.markdown-preview-view table th {
+  white-space: nowrap;
+}
+
+// Long formulas should scroll inside the article, not widen the page.
+.katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.5em 0;
+}
+
+// Obsidian-style highlights follow the Quartz theme colours.
+.markdown-preview-view mark {
+  padding: 0 0.2em;
+  border-radius: 3px;
+}

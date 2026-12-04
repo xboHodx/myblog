@@ -84,6 +84,7 @@ jobs:
 
       - name: Build
         env:
+          SITE_TITLE: ${{ vars.SITE_TITLE }}
           SITE_ORIGIN: ${{ vars.SITE_ORIGIN }}
           BASE_PATH: ${{ vars.BASE_PATH }}
         run: npm run docs:build

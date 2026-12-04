@@ -1,0 +1,55 @@
+# Quartz 5 site configuration.
+#
+# The site title / base URL are overridden at build time by quartz.ts from
+# SITE_TITLE / SITE_ORIGIN / BASE_PATH, so the values here are only fallbacks
+# for a bare `npm run sync && npm run docs:build`.
+extends: default
+configuration:
+  pageTitle: xboHodx's NoteBook
+  pageTitleSuffix: ""
+  baseUrl: blog.xbohodx.dpdns.org
+  locale: zh-CN
+  analytics: null
+  ignorePatterns:
+    - private
+    - templates
+    - .obsidian
+    # generated docs/ should only contain the synced whitelist; ignore leftovers
+    - public
+  theme:
+    colors:
+      lightMode:
+        secondary: "#3b6ea5"
+        tertiary: "#2f5a86"
+      darkMode:
+        secondary: "#7aa7d6"
+        tertiary: "#9bc0e6"
+plugins:
+  - source: "@quartz-community/created-modified-date"
+    enabled: true
+    options:
+      defaultDateType: modified
+      priority:
+        - frontmatter
+        - filesystem
+  - source: "@quartz-community/latex"
+    enabled: true
+    options:
+      renderEngine: katex
+      katexOptions:
+        throwOnError: false
+        strict: false
+  - source: "@quartz-community/footer"
+    enabled: true
+    options:
+      links:
+        GitHub: https://github.com/xboHodx/myblog
+        Discord Community: null
+  - source: "@quartz-community/tag-list"
+    enabled: true
+  - source: "@quartz-community/recent-notes"
+    enabled: false
+  # Most notes have no frontmatter date; showing the build timestamp on every
+  # page would be misleading. Dates are still used by the archive and RSS.
+  - source: "@quartz-community/content-meta"
+    enabled: false

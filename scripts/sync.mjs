@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 从内容仓库（白名单）同步 → docs/，并生成 VitePress 的导航数据。
+ * 从内容仓库（白名单）同步 → docs/，并生成 Quartz 的首页/归档页。
  *
  * 用法：
  *   CONTENT_DIR=/path/to/private-vault npm run sync
@@ -14,14 +14,10 @@ import matter from 'gray-matter'
 import { createSelection, loadBlogIgnore } from './lib/blogignore.mjs'
 import { buildLinkIndex, transformBody } from './lib/obsidian.mjs'
 import {
-  buildNav,
-  buildSidebar,
   dateFromFilename,
   normalizeDate,
   renderArchive,
   renderHomepage,
-  renderSectionIndex,
-  routeOf,
   sectionOf,
   sortPosts,
   titleFromFilename,
@@ -32,7 +28,7 @@ const ROOT = path.resolve(fileURLToPath(new URL('.', import.meta.url)), '..')
 const DOCS = process.env.DOCS_DIR
   ? path.resolve(ROOT, process.env.DOCS_DIR)
   : path.join(ROOT, 'docs')
-const GEN = path.join(DOCS, '.vitepress', 'generated')
+const GEN = path.join(DOCS, '.quartz', 'generated')
 
 // 站点信息全部走环境变量，CI 里由仓库 Variables 注入，不用改代码
 const SITE = {
@@ -75,7 +71,7 @@ function removeStale(previous, current) {
   const keep = new Set(current)
   let removed = 0
   for (const rel of previous) {
-    if (keep.has(rel) || rel.startsWith('.vitepress/generated/')) continue
+    if (keep.has(rel) || rel.startsWith('.quartz/generated/')) continue
     const abs = path.join(DOCS, rel)
     if (fs.existsSync(abs)) {
       fs.rmSync(abs, { force: true })
@@ -103,17 +99,16 @@ function writeOut(rel, content) {
   return rel
 }
 
-
 /**
- * 统一标题层级。
+ * 正文标题归一化。
  *
- * Obsidian 笔记常见的两种毛病：
- *   1. 一个文件里出现多个 h1（`# 一、数学`、`# 二、图论`）
- *   2. 跳过 h2 直接写 h3
- * 两者都会让 VitePress 的「本页目录」变成一条平铺列表。
- * 这里把正文章节统一压到 h2 起步，目录才有层级。
+ * Quartz 的 ArticleTitle 组件已经显示 frontmatter.title，所以正文开头的 H1
+ * 必须去掉，否则每页会出现两个一级标题。多 H1 的笔记保留第一个 H1（降成 H2），
+ * 因为那些 H1 往往是章节标题，不是页面标题。
+ *
+ * 同时把正文章节统一压到 H2 起步，保证目录有层级。
  */
-function normalizeHeadingLevels(text) {
+function normalizeHeadingLevels(text, { stripFirstH1 = false } = {}) {
   const lines = text.split('\n')
   let inFence = false
   const headings = []
@@ -124,32 +119,32 @@ function normalizeHeadingLevels(text) {
   })
   if (headings.length === 0) return text
 
-  const levelOf = (i) => lines[i].match(/^#{1,6}/)[0].length
-  const firstIsH1 = levelOf(headings[0]) === 1
-  const body = firstIsH1 ? headings.slice(1) : headings
-  if (body.length === 0) return text
+  if (stripFirstH1 && /^#\s/.test(lines[headings[0]])) {
+    lines[headings.shift()] = null
+  }
+  if (headings.length === 0) return lines.filter((l) => l !== null).join('\n').replace(/^\n+/, '')
 
-  // 正文里多出来的 h1 一律降成 h2
-  for (const i of body) {
+  const levelOf = (i) => lines[i].match(/^#{1,6}/)[0].length
+
+  // 正文里剩下的 h1 一律降成 h2
+  for (const i of headings) {
     if (levelOf(i) === 1) lines[i] = `##${lines[i].slice(1)}`
   }
 
-  const min = Math.min(...body.map(levelOf))
+  const min = Math.min(...headings.map(levelOf))
   const delta = 2 - min
-  if (delta === 0) return lines.join('\n')
-
-  for (const i of body) {
-    const lv = Math.min(6, Math.max(2, levelOf(i) + delta))
-    lines[i] = '#'.repeat(lv) + lines[i].replace(/^#{1,6}/, '')
+  if (delta !== 0) {
+    for (const i of headings) {
+      const lv = Math.min(6, Math.max(2, levelOf(i) + delta))
+      lines[i] = '#'.repeat(lv) + lines[i].replace(/^#{1,6}/, '')
+    }
   }
-  return lines.join('\n')
+  return lines.filter((l) => l !== null).join('\n').replace(/^\n+/, '')
 }
 
 /** 文件名 → 标题：只去掉 .md 和日期前缀，其余原样保留 */
 function fileNameTitle(rel) {
-  return (rel.split('/').pop() || '')
-    .replace(/\.md$/i, '')
-    .replace(/^\d{4}-\d{2}-\d{2}-/, '')
+  return (rel.split('/').pop() || '').replace(/\.md$/i, '').replace(/^\d{4}-\d{2}-\d{2}-/, '')
 }
 
 /** 数一下正文里的一级标题（跳过代码块） */
@@ -174,17 +169,6 @@ function countMathFences(content) {
   return count
 }
 
-function excerpt(text) {
-  const plain = text
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/[#>*_`~\-]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-  return plain.length > 110 ? `${plain.slice(0, 110)}…` : plain
-}
-
 function main() {
   fs.mkdirSync(GEN, { recursive: true })
   const previous = ensureCleanOutDir()
@@ -199,10 +183,10 @@ function main() {
     )
   }
 
-  // 不允许往 .vitepress 里塞内容
+  // 不允许往生成配置目录里塞内容
   const publishable = files.filter((rel) => {
-    if (rel.startsWith('.vitepress/')) {
-      warn(`${rel} 落在 VitePress 配置目录里，已跳过`)
+    if (rel.startsWith('.quartz/') || rel.startsWith('.vitepress/')) {
+      warn(`${rel} 落在生成目录里，已跳过`)
       return false
     }
     return true
@@ -233,8 +217,8 @@ function main() {
       parsed = { data: {}, content: raw }
     }
 
-    // $$ 围栏不成对时，公式会把后面的标题/正文一起吞进数学模式，
-    // 页面上表现为一整段红字报错。这里只告警，不改内容。
+    // $$ 围栏不成对时，公式会把后面的标题/正文一起吞进数学模式。
+    // 这里只告警，不改内容。
     const fenceCount = countMathFences(raw)
     if (fenceCount % 2 === 1) {
       warn(`${rel}: $$ 围栏有 ${fenceCount} 个（奇数），公式会吞掉后面的内容，建议在 Obsidian 里检查`)
@@ -246,20 +230,17 @@ function main() {
       continue
     }
 
-    // 每篇笔记开头都要有一个一级标题：
-    //   已有 H1 就保留作者写的；没有就用文件名补一个。
-    // 注意是"开头"，正文中间的 H1 不算，也不动。
     const bodyStart = parsed.content.replace(/^\s+/, '')
     const startsWithH1 = /^#\s+/.test(bodyStart)
-    // 一个文件里有多个 h1（比如把好几章塞进一篇）时，第一个 h1 不适合当页面标题，
-    // 改用文件名，原来的 h1 全部降级成 h2
+    // 只有一个 H1 时，它就是页面标题；有多个 H1 时，它们是章节标题。
     const h1Count = countH1(bodyStart)
     const useOwnTitle = startsWithH1 && h1Count === 1
-    const headingFromFile = fileNameTitle(rel)
+    const firstH1 = useOwnTitle ? (bodyStart.match(/^#\s+(.+)$/)?.[1] ?? '').trim() : ''
     const title =
       (typeof data.title === 'string' && data.title.trim()) ||
-      (useOwnTitle ? (bodyStart.match(/^#\s+(.+)$/)?.[1] ?? '').trim() : '') ||
-      headingFromFile
+      firstH1 ||
+      fileNameTitle(rel) ||
+      titleFromFilename(rel)
 
     const date =
       normalizeDate(data.date) ||
@@ -269,34 +250,33 @@ function main() {
       normalizeDate(data.updated) ||
       dateFromFilename(rel)
 
-    const source = useOwnTitle ? parsed.content : `# ${title}\n\n${bodyStart}`
-
-    const { text, warnings: tw, missing } = transformBody(source, {
+    const { text, warnings: tw, missing } = transformBody(parsed.content, {
       currentRel: rel,
       resolveNote,
-      warn,
     })
     for (const t of tw) warn(`${rel}: ${t}`)
-    for (const m of missing) warn(`${rel}: 双链 [[${m}]] 指向未发布文件，已降级为纯文本`)
+    for (const m of missing) warn(`${rel}: 双链 [[${m}]] 指向未发布文件，已降级`)
 
     const front = { ...data, title }
-    if (date) front.date = date
+    if (date) {
+      front.date = date
+      // Quartz 的日期插件读 created/modified，不读 date。
+      if (!front.created) front.created = date
+      if (!front.modified) front.modified = normalizeDate(data.updated) || date
+    }
     if (data.tags && !Array.isArray(data.tags)) front.tags = [data.tags]
 
-    const normalized = normalizeHeadingLevels(text)
+    const normalized = normalizeHeadingLevels(text, { stripFirstH1: useOwnTitle })
     const body = matter.stringify(normalized, front)
     outputs.push(writeOut(rel, body))
 
     posts.push({
       rel,
-      route: routeOf(rel),
       title,
       date,
       tags: Array.isArray(front.tags) ? front.tags.map(String) : [],
       section: sectionOf(rel),
-      summary: excerpt(text),
-      link: routeOf(rel),
-      // markdown 表格/正文里用 .md 绝对路径，交给 VitePress 改写
+      // Markdown 表格里用 .md 绝对路径，交给 Quartz 的 CrawlLinks 改写
       mdLink: `/${rel}`,
     })
   }
@@ -320,32 +300,11 @@ function main() {
     )
   }
 
-  const sidebar = buildSidebar(sorted)
-  const nav = buildNav(sorted)
   const homepage = renderHomepage({ posts: sorted, site: SITE })
   const archive = renderArchive(sorted)
 
   outputs.push(writeOut('index.md', homepage))
   outputs.push(writeOut('archive.md', archive))
-
-  // 每个一级分类都要有 /<分类>/ 这个落地页，否则导航点进去是 404。
-  // 内容仓库里如果已经有 <分类>/index.md（Obsidian 的文件夹笔记），就用作者自己的。
-  for (const section of new Set(sorted.map((p) => p.section))) {
-    if (section === '未分类') continue
-    const rel = `${section}/index.md`
-    if (sorted.some((p) => p.rel === rel)) continue
-    outputs.push(
-      writeOut(rel, renderSectionIndex(section, sorted.filter((p) => p.section === section))),
-    )
-  }
-
-  // 生成数据：配置文件和首页都能读
-  const generated = {
-    'posts.json': JSON.stringify({ posts: sorted, nav, sidebar, site: SITE }, null, 2),
-  }
-  for (const [name, content] of Object.entries(generated)) {
-    fs.writeFileSync(path.join(GEN, name), content)
-  }
 
   const removed = removeStale(previous, outputs)
   fs.writeFileSync(
@@ -361,10 +320,7 @@ function main() {
   console.log(`白名单：  ${ignoreFile.file}`)
   console.log(`发布：    ${sorted.length} 篇笔记，${assetFiles.length} 个附件，${removed} 个旧文件已清理`)
   if (bySection.size) {
-    console.log(
-      '分类：    ' +
-        [...bySection.entries()].map(([k, v]) => `${k}(${v})`).join('  '),
-    )
+    console.log('分类：    ' + [...bySection.entries()].map(([k, v]) => `${k}(${v})`).join('  '))
   }
   if (skipped.length) console.log(`跳过：    ${skipped.length} 个符号链接`)
 

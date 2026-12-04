@@ -26,12 +26,11 @@ execFileSync(process.execPath, ['scripts/sync.mjs'], {
 const mustExist = [
   'index.md',
   'archive.md',
-  'posts/index.md',
   'posts/hello-world.md',
   'posts/2024-03-01-second.md',
   'notes/中文笔记.md',
   'attachments/pic one.svg',
-  '.vitepress/generated/posts.json',
+  '.quartz/generated/files.json',
 ]
 
 const mustNotExist = [
@@ -40,6 +39,8 @@ const mustNotExist = [
   'notes/private/',
   '.obsidian/app.json',
   '.blogignore',
+  // 分类落地页交给 Quartz 的 FolderPage，不再由 sync 生成
+  'posts/index.md',
 ]
 
 let failed = 0
@@ -70,10 +71,26 @@ const walk = (dir) => {
 }
 walk(OUT)
 
-// 双链降级：未发布目标的标题不应该变成链接
+// 双链安全：未发布目标只能降级成文字，不能留下链接或 wikilink 目标
 const hello = fs.readFileSync(path.join(OUT, 'posts/hello-world.md'), 'utf8')
-if (hello.includes('secret-note](')) {
-  console.error('❌ 指向未发布笔记的双链没有被降级')
+for (const forbidden of ['[[secret-note]]', '[[根本没有这篇]]', 'secret-note](']) {
+  if (hello.includes(forbidden)) {
+    console.error(`❌ 指向未发布笔记的双链没有被降级：${forbidden}`)
+    failed++
+  }
+}
+
+// 已发布目标保留 Obsidian 语法，让 Quartz 原生解析锚点和别名
+for (const expected of ['[[中文笔记]]', '[[中文笔记|中文的别名]]', '[[中文笔记#小节]]']) {
+  if (!hello.includes(expected)) {
+    console.error(`❌ 已发布双链应原样保留：${expected}`)
+    failed++
+  }
+}
+
+// 页面标题不能再以正文 H1 的形式重复出现
+if (/^#\s+第一篇：白名单是怎么工作的/m.test(hello)) {
+  console.error('❌ 正文开头的 H1 没有被去掉，会和 Quartz 的 ArticleTitle 重复')
   failed++
 }
 
