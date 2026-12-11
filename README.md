@@ -157,6 +157,7 @@ Quartz 的 glob 默认会读取 `.gitignore`，而 `docs/` 内容是被故意忽
 - **图片必须在白名单里**，否则站点上是裂图。
 - **根目录的 `index.md` 会被跳过**，因为首页是自动生成的；想发就改名成 `about.md`。
 - **`draft: true`** 的笔记即使命中白名单也会跳过。
+- **文件名以 `todo` 开头**（不区分大小写，如 `todo-ideas.md`、`TODO-list.md`）的笔记会被 sync 直接跳过，不发布、不进入归档，也不参与双链解析。
 - **手写相对链接**请用 `.md` 结尾，Quartz 会改写成正确 URL；内部链接不要带 `.html`。
 - **构建产物路径**仍是 `docs/.vitepress/dist`，只是为了不改编排好的 Pages workflow，目录名没有别的含义。
 

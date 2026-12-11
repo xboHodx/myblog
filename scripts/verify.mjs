@@ -35,6 +35,7 @@ const mustExist = [
 
 const mustNotExist = [
   'posts/secret-note.md',
+  'posts/todo-idea.md',
   'notes/private/diary.md',
   'notes/private/',
   '.obsidian/app.json',

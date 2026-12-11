@@ -169,6 +169,13 @@ function countMathFences(content) {
   return count
 }
 
+/** 文件名以 todo 开头的 Markdown 视为未完成草稿，不发布（不区分大小写）。 */
+function isTodoNote(rel) {
+  if (!/\.md$/i.test(rel)) return false
+  const base = (rel.split('/').pop() || '').replace(/\.md$/i, '')
+  return /^todo/i.test(base)
+}
+
 function main() {
   fs.mkdirSync(GEN, { recursive: true })
   const previous = ensureCleanOutDir()
@@ -183,14 +190,23 @@ function main() {
     )
   }
 
-  // 不允许往生成配置目录里塞内容
+  // 不允许往生成配置目录里塞内容；文件名以 todo 开头的笔记也不发布
+  const todoNotes = files.filter(isTodoNote)
   const publishable = files.filter((rel) => {
     if (rel.startsWith('.quartz/') || rel.startsWith('.vitepress/')) {
       warn(`${rel} 落在生成目录里，已跳过`)
       return false
     }
+    if (isTodoNote(rel)) return false
     return true
   })
+  if (todoNotes.length) {
+    warn(
+      `${todoNotes.length} 个文件名以 todo 开头的笔记已跳过：${todoNotes
+        .slice(0, 5)
+        .join(', ')}${todoNotes.length > 5 ? ' …' : ''}`,
+    )
+  }
 
   const resolveNote = buildLinkIndex(publishable)
 
